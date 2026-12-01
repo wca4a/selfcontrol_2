@@ -1,20 +1,18 @@
-source 'https://github.com/CocoaPods/Specs.git'
+source 'https://cdn.cocoapods.org/'
 
-minVersion = '10.10'
+minVersion = '12.0'
 
 platform :osx, minVersion
 
 # cocoapods-prune-localizations doesn't appear to auto-detect pods properly, so using a manual list
 supported_locales = ['Base', 'da', 'de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'nl', 'pt-BR', 'sv', 'tr', 'zh-Hans']
-plugin 'cocoapods-prune-localizations', { :localizations => supported_locales }
+plugin 'cocoapods-prune-localizations', { :localizations => supported_locales } if ENV['SC_PRUNE_LOCALIZATIONS'] == '1'
 
 target "SelfControl" do
     use_frameworks! :linkage => :static
     pod 'MASPreferences', '~> 1.1.4'
-    pod 'TransformerKit', '~> 1.1.1'
     pod 'FormatterKit/TimeIntervalFormatter', '~> 1.8.0'
     pod 'LetsMove', '~> 1.24'
-    pod 'Sentry', :git => 'https://github.com/getsentry/sentry-cocoa.git', :tag => '7.3.0'
     
     # Add test target
     target 'SelfControlTests' do
@@ -24,19 +22,23 @@ end
 
 target "SelfControl Killer" do
     use_frameworks! :linkage => :static
-    pod 'Sentry', :git => 'https://github.com/getsentry/sentry-cocoa.git', :tag => '7.3.0'
 end
 
-# we can't use_frameworks on these because they're command-line tools
-# Sentry says we need use_frameworks, but they seem to work OK anyway?
+# The command-line tools do not need external dependencies.
 target "SCKillerHelper" do
-    pod 'Sentry', :git => 'https://github.com/getsentry/sentry-cocoa.git', :tag => '7.3.0'
+end
+
+post_integrate do |installer|
+    # CocoaPods 1.16 generates an iOS-style resource path for this old macOS pod.
+    Dir.glob('Pods/Target Support Files/Pods-*/**/*.{sh,xcfilelist}').each do |path|
+        contents = File.read(path)
+        fixed = contents.gsub('MASPreferences.framework/en.lproj/', 'MASPreferences.framework/Resources/en.lproj/')
+        File.write(path, fixed) if fixed != contents
+    end
 end
 target "selfcontrol-cli" do
-    pod 'Sentry', :git => 'https://github.com/getsentry/sentry-cocoa.git', :tag => '7.3.0'
 end
 target "org.eyebeam.selfcontrold" do
-    pod 'Sentry', :git => 'https://github.com/getsentry/sentry-cocoa.git', :tag => '7.3.0'
 end
 
 post_install do |pi|

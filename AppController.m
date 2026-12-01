@@ -31,11 +31,12 @@
 #import "SCXPCClient.h"
 #import "SCBlockFileReaderWriter.h"
 #import "SCUIUtilities.h"
-#import <TransformerKit/NSValueTransformer+TransformerKit.h>
+#import "SCScheduleWindowController.h"
 
 @interface AppController () {}
 
 @property (atomic, strong, readwrite) SCXPCClient* xpc;
+@property SCScheduleWindowController *scheduleWindowController;
 
 @end
 
@@ -199,7 +200,8 @@
 			NSWindow* mainWindow = [NSApp mainWindow];
 			// We don't necessarily want the initial window to be key and front,
 			// but no other message seems to show it properly.
-			[initialWindow_ makeKeyAndOrderFront: self];
+            if ([NSBundle.mainBundle objectForInfoDictionaryKey:@"SCLocalScheduleBuild"]) [self showSchedule:self];
+            else [initialWindow_ makeKeyAndOrderFront:self];
 			// So we work around it and make key and front whatever was the main window
 			[mainWindow makeKeyAndOrderFront: self];
             
@@ -327,6 +329,12 @@
 	[preferencesWindowController_ showWindow: nil];
 }
 
+- (IBAction)showSchedule:(id)sender {
+    if (!self.scheduleWindowController) self.scheduleWindowController = [[SCScheduleWindowController alloc] initWithClient:self.xpc];
+    [self.scheduleWindowController showWindow:sender];
+    [self.scheduleWindowController.window makeKeyAndOrderFront:sender];
+}
+
 - (IBAction)showGetStartedWindow:(id)sender {
     [SCSentry addBreadcrumb: @"Showing \"Get Started\" window" category: @"app"];
 	if (!getStartedWindowController) {
@@ -339,7 +347,7 @@
 
 - (void)applicationWillFinishLaunching:(NSNotification *)notification {
     // For test runs, we don't want to pop up the dialog to move to the Applications folder, as it breaks the tests
-    if (NSProcessInfo.processInfo.environment[@"XCTestConfigurationFilePath"] == nil) {
+    if (NSProcessInfo.processInfo.environment[@"XCTestConfigurationFilePath"] == nil && ![NSBundle.mainBundle objectForInfoDictionaryKey:@"SCLocalScheduleBuild"]) {
         PFMoveToApplicationsFolderIfNecessary();
     }
 }
@@ -359,6 +367,16 @@
     // start up our daemon XPC
     self.xpc = [SCXPCClient new];
     [self.xpc connectToHelperTool];
+
+    NSMenu *appMenu = NSApp.mainMenu.itemArray.firstObject.submenu;
+    NSMenuItem *scheduleItem = [[NSMenuItem alloc] initWithTitle:@"Schedule…" action:@selector(showSchedule:) keyEquivalent:@"s"];
+    scheduleItem.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
+    scheduleItem.target = self;
+    [appMenu insertItem:scheduleItem atIndex:MIN(2, appMenu.numberOfItems)];
+    [defaults_ setBool:YES forKey:@"GetStartedShown"];
+    [defaults_ setBool:NO forKey:@"EnableErrorReporting"];
+    [defaults_ setBool:NO forKey:@"SUAutomaticallyUpdate"];
+    [defaults_ setBool:NO forKey:@"SUEnableAutomaticChecks"];
     
     // if we don't have a connection within 0.5 seconds,
     // OR we get back a connection with an old daemon version
@@ -418,6 +436,8 @@
     blocklistTeaserLabel_.stringValue = [SCUIUtilities blockTeaserStringWithMaxLength: 60];
 
 	[self refreshUserInterface];
+    [self showSchedule:self];
+    if ([NSBundle.mainBundle objectForInfoDictionaryKey:@"SCLocalScheduleBuild"]) [initialWindow_ orderOut:self];
     
     NSOperatingSystemVersion minRequiredVersion = (NSOperatingSystemVersion){10,10,0}; // Yosemite
     NSString* minRequiredVersionString = @"10.10 (Yosemite)";

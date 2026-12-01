@@ -48,7 +48,7 @@
     CFErrorRef cfError;
     // this should block until the process is dead, so we should never get to the other side if it's successful
     SILENCE_OSX10_10_DEPRECATION(
-    SMJobRemove(kSMDomainSystemLaunchd, CFSTR("org.eyebeam.selfcontrold"), NULL, YES, &cfError);
+    SMJobRemove(kSMDomainSystemLaunchd, CFSTR("org.selfcontrolapp.schedule.selfcontrold"), NULL, YES, &cfError);
                                  );
     if (cfError) {
         NSLog(@"Failed to remove selfcontrold daemon with error %@", cfError);

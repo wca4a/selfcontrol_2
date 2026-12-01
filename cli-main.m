@@ -28,12 +28,60 @@
 #import <sysexits.h>
 #import "XPMArguments.h"
 
+// These commands use the same authenticated daemon API as the editor. They make
+// live diagnostics possible without editing privileged configuration files.
+static int runScheduleCommand(NSString *command, NSString *argument) {
+    SCXPCClient *client = [SCXPCClient new];
+    __block BOOL finished = NO;
+    __block NSError *failure = nil;
+    __block NSDictionary *status = nil;
+    void (^finish)(NSDictionary *, NSError *) = ^(NSDictionary *value, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{ status = value; failure = error; finished = YES; });
+    };
+    if ([command isEqualToString:@"schedule-status"]) {
+        [client getSchedule:^(NSDictionary *value, NSError *error) { finish(value, error); }];
+    } else if ([command isEqualToString:@"schedule-set"]) {
+        NSData *data = argument ? [NSData dataWithContentsOfFile:argument] : nil;
+        NSError *error;
+        id configuration = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:&error] : nil;
+        if (![configuration isKindOfClass:NSDictionary.class]) {
+            fprintf(stderr, "Pass a JSON schedule file to schedule-set.\n");
+            return EX_USAGE;
+        }
+        [client setSchedule:configuration reply:^(NSError *error) { finish(nil, error); }];
+    } else if ([command isEqualToString:@"schedule-end"]) {
+        NSDate *end = argument ? [NSISO8601DateFormatter.new dateFromString:argument] : nil;
+        if (!end) { fprintf(stderr, "Pass an ISO8601 date to schedule-end.\n"); return EX_USAGE; }
+        [client updateBlockEndDate:end reply:^(NSError *error) { finish(nil, error); }];
+    } else {
+        return EX_USAGE;
+    }
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:120];
+    while (!finished && [deadline timeIntervalSinceNow] > 0) {
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    }
+    if (!finished) { fprintf(stderr, "The background service did not reply.\n"); return EX_UNAVAILABLE; }
+    if (failure) { fprintf(stderr, "%s\n", failure.localizedDescription.UTF8String); return EX_NOPERM; }
+    if (status) {
+        NSMutableDictionary *output = [status mutableCopy];
+        for (NSString *key in status) {
+            if ([status[key] isKindOfClass:NSDate.class]) output[key] = [NSISO8601DateFormatter.new stringFromDate:status[key]];
+        }
+        NSData *json = [NSJSONSerialization dataWithJSONObject:output options:NSJSONWritingPrettyPrinted error:nil];
+        if (!json) return EX_SOFTWARE;
+        printf("%s\n", [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding].UTF8String);
+    } else printf("Schedule change accepted.\n");
+    return EX_OK;
+}
+
 // The main method which deals which most of the logic flow and execution of
 // the CLI tool.
 int main(int argc, char* argv[]) {
     [SCSentry startSentry: @"org.eyebeam.selfcontrol-cli"];
 
     @autoreleasepool {
+        NSString *command = argc > 1 ? @(argv[1]) : @"";
+        if ([command hasPrefix:@"schedule-"]) return runScheduleCommand(command, argc > 2 ? @(argv[2]) : nil);
         XPMArgumentSignature
           * controllingUIDSig = [XPMArgumentSignature argumentSignatureWithFormat:@"[--uid]="],
           * startSig = [XPMArgumentSignature argumentSignatureWithFormat:@"[start --start --install]"],

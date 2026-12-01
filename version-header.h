@@ -1,0 +1,1 @@
+#define SELFCONTROL_VERSION_STRING @"4.0.2-schedule.1"

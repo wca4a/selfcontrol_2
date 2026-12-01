@@ -8,9 +8,6 @@
 #import "SCSettings.h"
 #import <AppKit/AppKit.h>
 
-#ifndef TESTING
-#import <Sentry/Sentry.h>
-#endif
 
 float const SYNC_INTERVAL_SECS = 30;
 float const SYNC_LEEWAY_SECS = 30;
@@ -60,7 +57,7 @@ NSString* const SETTINGS_FILE_DIR = @"/usr/local/etc/";
     
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        fileName = [NSString stringWithFormat: @".%@.plist", [SCMiscUtilities sha1: [NSString stringWithFormat: @"SelfControlUserPreferences%@", [SCMiscUtilities getSerialNumber]]]];
+        fileName = [NSString stringWithFormat: @".%@.plist", [SCMiscUtilities sha1: [NSString stringWithFormat: @"SelfControlScheduleUserPreferences%@", [SCMiscUtilities getSerialNumber]]]];
     });
 
     return fileName;
@@ -84,6 +81,7 @@ NSString* const SETTINGS_FILE_DIR = @"/usr/local/etc/";
         @"ActiveBlockAsWhitelist": @NO,
 
         @"BlockIsRunning": @NO, // tells us whether a block is actually running on the system (to the best of our knowledge)
+        @"BlockIsScheduled": @NO,
         @"TamperingDetected": @NO,
         
         // block settings
@@ -484,14 +482,13 @@ NSString* const SETTINGS_FILE_DIR = @"/usr/local/etc/";
                                                                  timeStyle: NSDateFormatterFullStyle];
     }
 
-#ifndef TESTING
-    [SentrySDK configureScope:^(SentryScope * _Nonnull scope) {
-        [scope setContextValue: dictCopy forKey: @"SCSettings"];
-    }];
-#endif
+    // The personal build does not transmit telemetry.
 }
 
 - (void)onSettingChanged:(NSNotification*)note {
+    // Only the privileged daemon owns these values. Distributed notifications
+    // can refresh a reader, but must never change the daemon's enforcement state.
+    if (!self.readOnly) return;
     // note.object is a string, so we can't just do a simple == to see if the object is self
     // but if we check our description against it, that will do the same thing because description
     // includes the memory address. Don't override description or this logic will break!!

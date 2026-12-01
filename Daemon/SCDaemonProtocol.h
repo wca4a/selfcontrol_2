@@ -11,6 +11,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @protocol SCDaemonProtocol <NSObject>
 
+- (void)getScheduleWithReply:(void(^)(NSDictionary *status))reply;
+- (void)setSchedule:(NSDictionary *)configuration authorization:(NSData *)authData reply:(void(^)(NSError * _Nullable error))reply;
+
 // XPC method to start block
 - (void)startBlockWithControllingUID:(uid_t)controllingUID blocklist:(NSArray<NSString*>*)blocklist isAllowlist:(BOOL)isAllowlist endDate:(NSDate*)endDate blockSettings:(NSDictionary*)blockSettings authorization:(NSData *)authData reply:(void(^)(NSError* error))reply;
 

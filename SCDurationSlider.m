@@ -7,9 +7,18 @@
 
 #import "SCDurationSlider.h"
 #import "SCTimeIntervalFormatter.h"
-#import <TransformerKit/NSValueTransformer+TransformerKit.h>
 
 #define kValueTransformerName @"BlockDurationSliderTransformer"
+
+@interface SCDurationMinutesTransformer : NSValueTransformer
+@end
+@implementation SCDurationMinutesTransformer
++ (Class)transformedValueClass { return NSNumber.class; }
++ (BOOL)allowsReverseTransformation { return NO; }
+- (id)transformedValue:(id)value {
+    return [value respondsToSelector:@selector(floatValue)] ? @(lroundf([value floatValue])) : @0;
+}
+@end
 
 @implementation SCDurationSlider
 
@@ -47,15 +56,7 @@
 }
 
 - (void)registerMinutesValueTransformer {
-    [NSValueTransformer registerValueTransformerWithName: kValueTransformerName
-                                   transformedValueClass: [NSNumber class]
-                      returningTransformedValueWithBlock:^id _Nonnull(id  _Nonnull value) {
-        // if it's not a number or convertable to one, IDK man
-        if (![value respondsToSelector: @selector(floatValue)]) return @0;
-        
-        long minutesValue = lroundf([value floatValue]);
-        return @(minutesValue);
-    }];
+    [NSValueTransformer setValueTransformer:SCDurationMinutesTransformer.new forName:kValueTransformerName];
 }
 
 - (NSInteger)durationValueMinutes {

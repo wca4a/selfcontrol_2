@@ -23,8 +23,8 @@
 #import "HostFileBlocker.h"
 
 NSString* const kHostFileBlockerPath = @"/etc/hosts";
-NSString* const kHostFileBlockerSelfControlHeader = @"# BEGIN SELFCONTROL BLOCK";
-NSString* const kHostFileBlockerSelfControlFooter = @"# END SELFCONTROL BLOCK";
+NSString* const kHostFileBlockerSelfControlHeader = @"# BEGIN SELFCONTROL SCHEDULE BLOCK";
+NSString* const kHostFileBlockerSelfControlFooter = @"# END SELFCONTROL SCHEDULE BLOCK";
 NSString* const kDefaultHostsFileContents = @"##\n"
 "# Host Database\n"
 "#\n"
@@ -87,7 +87,7 @@ NSString* const kDefaultHostsFileContents = @"##\n"
 }
 
 - (NSString*)backupHostFilePath {
-    return [hostFilePath stringByAppendingPathExtension: @"bak"];
+    return [hostFilePath stringByAppendingPathExtension: @"selfcontrol-schedule.bak"];
 }
 
 - (BOOL)createBackupHostsFile {

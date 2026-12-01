@@ -68,6 +68,7 @@
 + (void) removeBlockFromSettings {
     SCSettings* settings = [SCSettings sharedSettings];
     [settings setValue: @NO forKey: @"BlockIsRunning"];
+    [settings setValue: @NO forKey: @"BlockIsScheduled"];
     [settings setValue: nil forKey: @"BlockEndDate"];
     [settings setValue: nil forKey: @"ActiveBlocklist"];
     [settings setValue: nil forKey: @"ActiveBlockAsWhitelist"];

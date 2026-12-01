@@ -1,4 +1,30 @@
-# [SelfControl][website]
+# SelfControl 2
+
+A personal fork of [SelfControl](https://github.com/SelfControlApp/selfcontrol) with recurring weekly website blocks and a native schedule editor.
+
+Choose weekdays, start/end times, a time zone, and website domains. During an active window, the background service locks the schedule, site list, and enable switch until the block ends. It runs independently of the app.
+
+## Build this fork
+
+Requires macOS 12 or newer, Xcode with command-line tools, and CocoaPods.
+
+```sh
+git clone --recurse-submodules https://github.com/wca4a/selfcontrol_2.git
+cd selfcontrol_2
+bash scripts/test-schedule.sh
+bash scripts/build-local.sh
+bash scripts/test-local-package.sh
+```
+
+Open `build/SelfControl Schedule.app`, install the background service using the app's button, and configure the schedule. You can rename the app bundle to **SelfControl 2.app** to distinguish it from the original without changing its signature.
+
+See [setup details](LOCAL-SETUP.md) and [live test results](LIVE-TEST.md). Reboot/wake recovery has not been tested live. This fork is intended to add friction to changing your own rules; it does not prevent deliberate administrator intervention.
+
+The original GPL license and credits are preserved below.
+
+---
+
+# [Upstream SelfControl][website]
 
 <p align="center">
     <img src="./.github/docs/screenshot.png" />

@@ -10,8 +10,10 @@
 #import "SCDaemonXPC.h"
 #import"SCDaemonBlockMethods.h"
 #import "SCFileWatcher.h"
+#import "SCScheduleManager.h"
+#import <sys/stat.h>
 
-static NSString* serviceName = @"org.eyebeam.selfcontrold";
+static NSString* serviceName = @"org.selfcontrolapp.schedule.selfcontrold";
 float const INACTIVITY_LIMIT_SECS = 60 * 2; // 2 minutes
 
 @interface NSXPCConnection(PrivateAuditToken)
@@ -29,6 +31,7 @@ float const INACTIVITY_LIMIT_SECS = 60 * 2; // 2 minutes
 @property (nonatomic, strong, readwrite) NSDate* lastActivityDate;
 
 @property (nonatomic, strong) SCFileWatcher* hostsFileWatcher;
+@property (nonatomic, strong) NSTimer *scheduleTimer;
 
 @end
 
@@ -52,6 +55,12 @@ float const INACTIVITY_LIMIT_SECS = 60 * 2; // 2 minutes
 
 - (void)start {
     [self.listener resume];
+
+    self.scheduleTimer = [NSTimer timerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer) {
+        [SCScheduleManager.sharedManager checkSchedule];
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:self.scheduleTimer forMode:NSRunLoopCommonModes];
+    [SCScheduleManager.sharedManager checkSchedule];
 
     // if there's any evidence of a block (i.e. an official one running,
     // OR just block remnants remaining in hosts), we should start
@@ -110,7 +119,7 @@ float const INACTIVITY_LIMIT_SECS = 60 * 2; // 2 minutes
     self.inactivityTimer = [NSTimer scheduledTimerWithTimeInterval: 15.0 repeats: YES block:^(NSTimer * _Nonnull timer) {
         // we haven't had any activity in a while, the daemon appears to be idling
         // so kill it to avoid the user having unnecessary processes running!
-        if ([[NSDate date] timeIntervalSinceDate: self.lastActivityDate] > INACTIVITY_LIMIT_SECS) {
+        if (![[NSFileManager defaultManager] fileExistsAtPath:@"/Library/Application Support/SelfControl Schedule/clients.plist"] && !SCScheduleManager.sharedManager.enabled && !SCScheduleManager.sharedManager.locked && [[NSDate date] timeIntervalSinceDate: self.lastActivityDate] > INACTIVITY_LIMIT_SECS) {
             // if we're inactive but also there's a block running, that's a bad thing
             // start the checkups going again - unclear why they would've stopped
             if ([SCBlockUtilities anyBlockIsRunning] || [SCBlockUtilities blockRulesFoundOnSystem]) {
@@ -156,14 +165,29 @@ float const INACTIVITY_LIMIT_SECS = 60 * 2; // 2 minutes
         return NO;
     }
     
-    SecRequirementRef isSelfControlApp;
-    // versions before 4.0 didn't have hardened code signing, so aren't trustworthy to talk to the daemon
-    // (plus the daemon didn't exist before 4.0 so there's really no reason they should want to run it!)
-    SecRequirementCreateWithString(CFSTR("anchor apple generic and (identifier \"org.eyebeam.SelfControl\" or identifier \"org.eyebeam.selfcontrol-cli\") and info [CFBundleVersion] >= \"407\" and (certificate leaf[field.1.2.840.113635.100.6.1.9] /* exists */ or certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = EG6ZYP3AQH)"), kSecCSDefaultFlags, &isSelfControlApp);
-    OSStatus clientValidityStatus = SecCodeCheckValidity(guest, kSecCSDefaultFlags, isSelfControlApp);
-    
+    // The personal build uses ad-hoc signatures. The administrator installer pins
+    // exact designated requirements in a root-owned policy, rather than trusting
+    // arbitrary apps with the same bundle identifier.
+    NSString *policyPath = @"/Library/Application Support/SelfControl Schedule/clients.plist";
+    struct stat policyStat, directoryStat;
+    BOOL trustedPolicy = lstat(policyPath.fileSystemRepresentation, &policyStat) == 0 &&
+        S_ISREG(policyStat.st_mode) && policyStat.st_uid == 0 && !(policyStat.st_mode & 0022) &&
+        lstat(policyPath.stringByDeletingLastPathComponent.fileSystemRepresentation, &directoryStat) == 0 &&
+        S_ISDIR(directoryStat.st_mode) && directoryStat.st_uid == 0 && !(directoryStat.st_mode & 0022);
+    NSDictionary *policy = trustedPolicy ? [NSDictionary dictionaryWithContentsOfFile:policyPath] : nil;
+    OSStatus clientValidityStatus = errSecCSReqFailed;
+    for (NSString *key in @[@"AppRequirement",@"CLIRequirement"]) {
+        NSString *requirementString = policy[key];
+        if (![requirementString isKindOfClass:NSString.class]) continue;
+        SecRequirementRef requirement = NULL;
+        OSStatus result = SecRequirementCreateWithString((__bridge CFStringRef)requirementString, kSecCSDefaultFlags, &requirement);
+        if (result == errSecSuccess && requirement) {
+            result = SecCodeCheckValidity(guest, kSecCSDefaultFlags, requirement);
+            CFRelease(requirement);
+            if (result == errSecSuccess) { clientValidityStatus = result; break; }
+        }
+    }
     CFRelease(guest);
-    CFRelease(isSelfControlApp);
     
     if (clientValidityStatus) {
         NSError* error = [NSError errorWithDomain: NSOSStatusErrorDomain code: clientValidityStatus userInfo: nil];

@@ -19,6 +19,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)connectAndExecuteCommandBlock:(void(^)(NSError *))commandBlock;
 
 - (void)getVersion:(void(^)(NSString* version, NSError* error))reply;
+- (void)getSchedule:(void(^)(NSDictionary * _Nullable status, NSError * _Nullable error))reply;
+- (void)setSchedule:(NSDictionary *)configuration reply:(void(^)(NSError * _Nullable error))reply;
 - (void)startBlockWithControllingUID:(uid_t)controllingUID blocklist:(NSArray<NSString*>*)blocklist isAllowlist:(BOOL)isAllowlist endDate:(NSDate*)endDate blockSettings:(NSDictionary*)blockSettings reply:(void(^)(NSError* error))reply;
 - (void)updateBlocklist:(NSArray<NSString*>*)newBlocklist reply:(void(^)(NSError* error))reply;
 - (void)updateBlockEndDate:(NSDate*)newEndDate reply:(void(^)(NSError* error))reply;

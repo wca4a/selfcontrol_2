@@ -79,7 +79,7 @@
     [self setupAuthorization];
     
     if (self.daemonConnection == nil) {
-        self.daemonConnection = [[NSXPCConnection alloc] initWithMachServiceName: @"org.eyebeam.selfcontrold" options: NSXPCConnectionPrivileged];
+        self.daemonConnection = [[NSXPCConnection alloc] initWithMachServiceName: @"org.selfcontrolapp.schedule.selfcontrold" options: NSXPCConnectionPrivileged];
         self.daemonConnection.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol:@protocol(SCDaemonProtocol)];
         #pragma clang diagnostic push
         #pragma clang diagnostic ignored "-Warc-retain-cycles"
@@ -138,6 +138,33 @@
 }
 
 - (void)installDaemon:(void(^)(NSError*))callback {
+    if (SC_PERSONAL_SCHEDULE || [[NSBundle mainBundle] objectForInfoDictionaryKey:@"SCLocalScheduleBuild"]) {
+        NSString *installer = [[NSBundle mainBundle] pathForResource:@"install-local" ofType:@"sh"];
+        if (!installer) {
+            callback([NSError errorWithDomain:@"SelfControlSchedule" code:2 userInfo:@{NSLocalizedDescriptionKey:@"Run the local installer included with SelfControl Schedule."}]);
+            return;
+        }
+        // Installation requires an explicit macOS administrator authentication prompt.
+        NSString *(^shellQuote)(NSString *) = ^NSString *(NSString *value) {
+            return [NSString stringWithFormat:@"'%@'", [value stringByReplacingOccurrencesOfString:@"'" withString:@"'\\''"]];
+        };
+        NSString *command = [NSString stringWithFormat:@"/bin/bash %@ %@", shellQuote(installer), shellQuote(NSBundle.mainBundle.bundlePath)];
+        NSString *escaped = [[command stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"] stringByReplacingOccurrencesOfString:@"\"" withString:@"\\\""];
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSTask *task = [NSTask new];
+            task.launchPath = @"/usr/bin/osascript";
+            task.arguments = @[@"-e", [NSString stringWithFormat:@"do shell script \"%@\" with administrator privileges", escaped]];
+            NSPipe *pipe = NSPipe.pipe;
+            task.standardError = pipe;
+            [task launch];
+            NSData *data = [pipe.fileHandleForReading readDataToEndOfFile];
+            [task waitUntilExit];
+            NSString *message = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+            NSError *error = task.terminationStatus ? [NSError errorWithDomain:@"SelfControlSchedule" code:task.terminationStatus userInfo:@{NSLocalizedDescriptionKey:message ?: @"Installation did not complete."}] : nil;
+            dispatch_async(dispatch_get_main_queue(), ^{ callback(error); });
+        });
+        return;
+    }
     // make sure authorization is set up (if we haven't connected yet)
     [self setupAuthorization];
     
@@ -190,7 +217,7 @@
     // by running a 100-site whitelist block, then immediately trying to start another block
     // I consistently get the error (CFErrorDomainLaunchd error 2)
     SILENCE_OSX10_10_DEPRECATION(
-    SMJobRemove(kSMDomainSystemLaunchd, CFSTR("org.eyebeam.selfcontrold"), self->_authRef, YES, &cfError);
+    SMJobRemove(kSMDomainSystemLaunchd, CFSTR("org.selfcontrolapp.schedule.selfcontrold"), self->_authRef, YES, &cfError);
                                  );
     if (cfError) {
         NSLog(@"WARNING: Failed to remove existing selfcontrold daemon with error %@", cfError);
@@ -199,7 +226,7 @@
 
     BOOL result = (BOOL)SMJobBless(
                                    kSMDomainSystemLaunchd,
-                                   CFSTR("org.eyebeam.selfcontrold"),
+                                   CFSTR("org.selfcontrolapp.schedule.selfcontrold"),
                                    self->_authRef,
                                    &cfError);
 
@@ -282,6 +309,22 @@
                 reply(version, nil);
             }];
         }
+    }];
+}
+
+- (void)getSchedule:(void(^)(NSDictionary *status, NSError *error))reply {
+    [self connectAndExecuteCommandBlock:^(NSError *error) {
+        if (error) { reply(nil, error); return; }
+        [[self.daemonConnection remoteObjectProxyWithErrorHandler:^(NSError *proxyError) { reply(nil, proxyError); }]
+            getScheduleWithReply:^(NSDictionary *status) { reply(status, nil); }];
+    }];
+}
+
+- (void)setSchedule:(NSDictionary *)configuration reply:(void(^)(NSError *error))reply {
+    [self connectAndExecuteCommandBlock:^(NSError *error) {
+        if (error) { reply(error); return; }
+        [[self.daemonConnection remoteObjectProxyWithErrorHandler:^(NSError *proxyError) { reply(proxyError); }]
+            setSchedule:configuration authorization:self.authorization reply:reply];
     }];
 }
 
